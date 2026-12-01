@@ -10,9 +10,9 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: laputa-systems/buildlib/setup@4ed2e0a1e0a5d23911ffccdd97349d30a7885f01 # v0.3.2
+      - uses: laputa-systems/buildlib/setup@e17359d523dcc5eaa2639e675b98c40b3a17294d # v0.5.0
         with:
-          tools: mold rg
+          tools: mold rg kache
           lock: .github/tools.lock.json
       - name: provision toolchain and targets
         run: |
@@ -27,6 +27,10 @@ jobs:
         run: |
           tools/check-pins.sh
           tools/check-deps.sh
+      - id: repomod-kache
+        uses: laputa-systems/buildlib/kache-restore@e17359d523dcc5eaa2639e675b98c40b3a17294d # v0.5.0
+        with:
+          target: native
       - name: test
         run: make test
       - name: clippy
@@ -43,3 +47,7 @@ jobs:
         run: qemu-aarch64 target/aarch64-unknown-linux-musl/release/mdevd -N -f "$GITHUB_WORKSPACE/tests/fixtures/laputa-mdev.conf" -d /tmp -s /tmp
       - name: ci pins
         run: tools/check-ci-pins.sh
+      - uses: laputa-systems/buildlib/kache-save@e17359d523dcc5eaa2639e675b98c40b3a17294d # v0.5.0
+        with:
+          key: ${{ steps.repomod-kache.outputs.key }}
+          cache-hit: ${{ steps.repomod-kache.outputs.cache-hit }}
