@@ -7,7 +7,7 @@ use mdevd::config::parse;
 use mdevd::engine::fake::{FakeOps, NullOps};
 use mdevd::engine::ops::{MknodOut, Ops};
 use mdevd::engine::{
-    Action, Caps, Device, Out, Outcome, Request, Run, alias_format, match_rule, node_for, on_event,
+    Action, Caps, Device, NodeFail, Out, Outcome, Request, Run, alias_format, match_rule, node_for, on_event,
 };
 use mdevd::uevent::Uevent;
 
@@ -58,6 +58,24 @@ fn engine_alias_units() {
     // Bounds mirror the C outmax accounting (NUL counted).
     assert!(alias_format(4, b"abc", b"sda", &caps).is_ok());
     assert!(alias_format(3, b"abc", b"sda", &caps).is_err());
+}
+
+#[test]
+fn engine_node_path_boundaries() {
+    let caps = [None; 10];
+    let directory = cfg_of(".* root:root 660 >disk/\n");
+    let leaf = vec![b'x'; 4085];
+    let node = node_for(&directory, &directory.rules[0], &leaf[..4084], &caps).unwrap();
+    assert_eq!(node.len(), 4089);
+    assert_eq!(&node[..5], b"disk/");
+    assert_eq!(&node[5..], &leaf[..4084]);
+    assert_eq!(node_for(&directory, &directory.rules[0], &leaf, &caps), Err(NodeFail::TooLong));
+
+    let last_path = "x".repeat(4090);
+    let literal = cfg_of(&format!(".* root:root 660 >{last_path}\n"));
+    assert_eq!(node_for(&literal, &literal.rules[0], b"x", &caps).unwrap(), last_path.as_bytes());
+    let over_limit = cfg_of(&format!(".* root:root 660 >{last_path}x\n"));
+    assert_eq!(node_for(&over_limit, &over_limit.rules[0], b"x", &caps), Err(NodeFail::TooLong));
 }
 
 #[test]
@@ -222,10 +240,65 @@ fn engine_sysfs_fallbacks() {
     let (o, t) = dry_run(
         "fromuevent root:root 600\n",
         &read_evt("no-devname-z.evt"),
-        vec![(b"devices/z/uevent".as_slice(), b"ACTION=add\nDEVNAME=fromuevent".as_slice())],
+        vec![
+            (b"devices/z/dev".as_slice(), b"1:5\n".as_slice()),
+            (b"devices/z/uevent".as_slice(), b"ACTION=add\nDEVNAME=fromuevent".as_slice()),
+        ],
     );
     assert_eq!(o, Outcome::Publish);
-    assert!(t.is_empty(), "{t:?}");
+    assert_eq!(t, vec!["dry run: mknod fromuevent c 1 5", "dry run: chmod 600 fromuevent"]);
+}
+
+#[test]
+fn engine_uses_complete_device_numbers_from_one_source() {
+    for (minor, expected) in [
+        ("MINOR=4", "dry run: mknod mydev c 3 4"),
+        ("MINOR=4extra", "dry run: mknod mydev c 1 5"),
+        ("MINOR=4294967296", "dry run: mknod mydev c 1 5"),
+    ] {
+        let event = uevent_of(&[
+            "ACTION=add", "DEVPATH=/devices/x", "DEVNAME=mydev", "MAJOR=3", minor,
+        ]);
+        let (outcome, trace) = dry_run(
+            "mydev root:root 600\n",
+            &event,
+            vec![(b"devices/x/dev", b"1:5\ntrailing bytes")],
+        );
+        assert_eq!(outcome, Outcome::Publish, "{minor}");
+        assert_eq!(trace, [expected, "dry run: chmod 600 mydev"], "{minor}");
+    }
+}
+
+#[test]
+fn engine_distinguishes_an_empty_sysfs_name_from_an_absent_one() {
+    let event = read_evt("no-devname-z.evt");
+    let empty_event = uevent_of(&["ACTION=add", "DEVPATH=/devices/z", "DEVNAME="]);
+    for (input, metadata, expected) in [
+        (&event, b"\nDEVNAME=".as_slice(), &["warn: device name is empty"][..]),
+        (&event, b"\n".as_slice(), &["dry run: mknod z c 1 5", "dry run: chmod 600 z"][..]),
+        (&empty_event, b"\nDEVNAME=z\n".as_slice(), &["warn: device name is empty"][..]),
+    ] {
+        let (outcome, trace) = dry_run(
+            "z root:root 600\n",
+            input,
+            vec![(b"devices/z/dev", b"1:5\n"), (b"devices/z/uevent", metadata)],
+        );
+        assert_eq!(outcome, Outcome::Publish);
+        assert_eq!(trace, expected);
+    }
+}
+
+#[test]
+fn engine_warns_when_the_reported_device_name_reaches_its_limit() {
+    let max = mdevd::engine::PATH_MAX;
+    for length in [max - 2, max - 1] {
+        let devname = format!("DEVNAME={}", "x".repeat(length));
+        let event = uevent_of(&["ACTION=add", "DEVPATH=/devices/x", &devname, "MAJOR=1", "MINOR=5"]);
+        let (outcome, trace) = dry_run("", &event, vec![]);
+        assert_eq!(outcome, Outcome::Publish);
+        let warned = trace.iter().any(|line| line.starts_with("warn: device name too long:"));
+        assert_eq!(warned, length == max - 1);
+    }
 }
 
 #[test]

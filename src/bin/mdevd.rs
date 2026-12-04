@@ -427,7 +427,11 @@ enum State {
 }
 
 fn main() {
-    let argv: Vec<String> = std::env::args().skip(1).collect();
+    let argv = std::env::args_os()
+        .skip(1)
+        .map(std::ffi::OsString::into_string)
+        .collect::<Result<Vec<_>, _>>()
+        .unwrap_or_else(|_| usage());
     if help_requested(&argv) {
         print!("{}", help());
         return;
