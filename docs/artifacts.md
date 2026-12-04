@@ -75,7 +75,7 @@ fails publication.
   no C libseat client has been run against the daemon since the
   upstream sources left the repo (open gap, see seatd
   `doc/validation.md`).
-- doas: MIT; upstream and packaging pins in `docs/upstream.md`.
+- doas: MIT; upstream and packaging pins in doas's `docs/upstream.md`.
 
 ## Which binary each qualification exercised
 

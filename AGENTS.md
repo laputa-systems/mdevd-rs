@@ -4,7 +4,7 @@ Linux Rust replacement for the mdevd hotplug daemon and the
 `mdevd-coldplug` helper. Deny by default; fail closed on every error
 path; no shell, no firmware loading, no hooks.
 
-The roadmap, [docs/roadmap.md](docs/roadmap.md), holds all current and future work; its Status is the resume point.
+The roadmap, [docs/roadmap.md](docs/roadmap.md), holds current and future work.
 
 ## Commands
 
@@ -23,7 +23,7 @@ Musl release builds link with `mold` via `RUSTFLAGS="-Clinker=mold -Clinker-flav
 
 `make clean` removes the checkout’s ordinary `./target` directory. It refuses a file or symlink at that path.
 
-- Two hosted x86_64 Linux runs of `make test` each passed 67 cases with eight privileged cases ignored. Elapsed time was 4.65 s with a fresh Cargo target and 2.57 s warm. The hosted Clippy step took about one second on the warm tree. [Cost measurement](https://github.com/laputa-systems/mdevd-rs/pull/6)
+- `make test` runs the bench driver self-test, `cargo test --locked -q` and the consumer-script test. Privileged and consumer cases are opt-in; see [Verification](docs/testing.md).
 - `tests/bins.rs`, `tests/config.rs`, and `tests/parity.rs` exercise daemon and coldplug commands, configuration grammar, and golden behavior. `tests/engine.rs` covers policy decisions and adapter behavior.
 - `tests/publish.rs` and the framing tests under `src/publish/` cover processed event output. The combined guest harness separately checks the libudev-zero consumer and daemon shutdown with real Linux events.
 - The ordinary suite checks sealed filesystem and lifecycle cases. It also runs the publication wrapper regression with local command stubs and ripgrep. The real consumer exchange and device checks run separately; see [Verification](docs/testing.md).
