@@ -559,6 +559,29 @@ fn bins_coldplug_tree_triggers() {
     }
 }
 
+/// A device whose trigger write fails is reported and is never the sync
+/// target, so a listing with no successful trigger does not wait at all.
+#[test]
+fn bins_coldplug_failed_trigger_is_not_a_sync_target() {
+    let ours = bin("mdevd-coldplug");
+    let tree = Path::new(env!("CARGO_MANIFEST_DIR")).join(".work/tmp/cptree-failed");
+    let _ = std::fs::remove_dir_all(&tree);
+    let d = tree.join("subsystem/foo/devices/full");
+    std::fs::create_dir_all(&d).unwrap();
+    std::os::unix::fs::symlink("/dev/full", d.join("uevent")).unwrap();
+    std::fs::create_dir_all(tree.join("subsystem/foo/devices/.hidden")).unwrap();
+    std::fs::write(tree.join("subsystem/foo/devices/.hidden/uevent"), b"x\n").unwrap();
+    std::fs::create_dir_all(tree.join("subsystem/foo/devices/nodev")).unwrap();
+    let mut cmd = Command::new(&ours);
+    cmd.arg("-s").arg(&tree).arg("-O4").env("MDEVD_COLDPLUG_SYNC_TIMEOUT_SECS", "5");
+    let done = run_timeout(cmd, 15);
+    let err = String::from_utf8_lossy(&done.stderr);
+    assert!(err.contains("unable to write to") && err.contains("full/uevent"), "{err}");
+    assert!(!err.contains("timed out waiting for coldplug sync"), "{err}");
+    assert_eq!(done.code, Some(0), "{err}");
+    assert_eq!(std::fs::read(tree.join("subsystem/foo/devices/.hidden/uevent")).unwrap(), b"x\n");
+}
+
 /// Coldplug sync without a daemon times out loudly and fast instead
 /// of hanging boot.
 #[test]

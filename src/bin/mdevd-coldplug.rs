@@ -122,9 +122,32 @@ fn force_c_locale() {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Trigger {
+    Sent,
+    NotADevice,
+    Failed,
+}
+
+/// The completion target of one listing: the last entry whose `add` write
+/// succeeded. Hidden entries, entries without a writable `uevent`, and failed
+/// writes are never the target, so the sync wait only waits for an event this
+/// scan actually caused.
+fn last_triggered(names: impl IntoIterator<Item = String>, mut trigger: impl FnMut(&str) -> Trigger) -> Option<String> {
+    let mut last = None;
+    for name in names {
+        if name.starts_with('.') {
+            continue;
+        }
+        if trigger(&name) == Trigger::Sent {
+            last = Some(name);
+        }
+    }
+    last
+}
+
 /// Scan one sysfs listing for `uevent` files and trigger them. Returns
-/// whether anything was triggered; records the last entry name on success
-/// (last entry read, not last triggered).
+/// whether anything was triggered and records the last triggered entry.
 fn scan_subdir(path: &std::path::Path, list: &str, pathat: &str, mdev: &mut String) -> bool {
     let dir = path.join(list);
     let entries = match std::fs::read_dir(&dir) {
@@ -134,34 +157,32 @@ fn scan_subdir(path: &std::path::Path, list: &str, pathat: &str, mdev: &mut Stri
             format!("unable to open {pathat}/{list}: {}", e),
         ),
     };
-    let mut r = false;
-    let mut last = String::new();
-    for entry in entries {
-        let entry = match entry {
-            Ok(e) => e,
-            Err(e) => fatal(111, format!("unable to readdir {pathat}/{list}: {}", e)),
-        };
-        let name = entry.file_name();
-        let name = name.to_string_lossy().into_owned();
-        last = name.clone();
-        if name.starts_with('.') {
-            continue;
-        }
-        let uevent = dir.join(&name).join("uevent");
+    let names = entries.map(|entry| match entry {
+        Ok(e) => e.file_name().to_string_lossy().into_owned(),
+        Err(e) => fatal(111, format!("unable to readdir {pathat}/{list}: {}", e)),
+    });
+    let last = last_triggered(names, |name| {
+        let uevent = dir.join(name).join("uevent");
         let mut f = match std::fs::OpenOptions::new().write(true).open(&uevent) {
             Ok(f) => f,
-            Err(_) => continue,
+            Err(_) => return Trigger::NotADevice,
         };
         use std::io::Write;
-        if let Err(e) = f.write_all(b"add\n") {
-            warn(1, 1, &format!("unable to write to {pathat}/{list}/{name}/uevent: {e}"));
+        match f.write_all(b"add\n") {
+            Ok(()) => Trigger::Sent,
+            Err(e) => {
+                warn(1, 1, &format!("unable to write to {pathat}/{list}/{name}/uevent: {e}"));
+                Trigger::Failed
+            }
         }
-        r = true;
+    });
+    match last {
+        Some(name) => {
+            *mdev = name;
+            true
+        }
+        None => false,
     }
-    if r {
-        *mdev = last;
-    }
-    r
 }
 
 fn scan_dir(
@@ -343,6 +364,38 @@ mod tests {
         assert_eq!(a.slashsys, "/x");
         assert!(args(&["-Z"]).is_err());
         assert!(args(&["-O", "0x4"]).is_err());
+    }
+
+    #[test]
+    fn bins_coldplug_target_is_the_last_sent_trigger_in_every_order() {
+        let outcome = |name: &str| match name {
+            "good" | "other" => Trigger::Sent,
+            "failed" => Trigger::Failed,
+            _ => Trigger::NotADevice,
+        };
+        let names = [".hidden", "good", "nodev", "failed"];
+        let mut order = names.to_vec();
+        let mut permutations = vec![];
+        fn permute<'a>(k: usize, order: &mut Vec<&'a str>, out: &mut Vec<Vec<&'a str>>) {
+            if k == order.len() {
+                out.push(order.clone());
+                return;
+            }
+            for i in k..order.len() {
+                order.swap(k, i);
+                permute(k + 1, order, out);
+                order.swap(k, i);
+            }
+        }
+        permute(0, &mut order, &mut permutations);
+        assert_eq!(permutations.len(), 24);
+        for order in permutations {
+            let target = last_triggered(order.iter().map(|name| name.to_string()), outcome);
+            assert_eq!(target.as_deref(), Some("good"), "{order:?}");
+        }
+        assert_eq!(last_triggered(["good", "other"].map(String::from), outcome).as_deref(), Some("other"));
+        assert_eq!(last_triggered(["other", "good"].map(String::from), outcome).as_deref(), Some("good"));
+        assert_eq!(last_triggered([".hidden", "nodev", "failed"].map(String::from), outcome), None);
     }
 
     #[test]
