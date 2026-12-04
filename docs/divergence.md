@@ -64,8 +64,17 @@ nonzero is invisible beyond its own stderr. No orphaned or duplicate
 work results: `SIGCHLD` stays ignored (no zombies) and `-C` arms the
 spawn exactly once per daemon start.
 
+Upstream records the last directory entry it read as the sync target and
+counts a failed `uevent` write as a trigger, so a hidden entry, an entry with
+no writable `uevent`, or a failed write can become an event coldplug never
+caused, and the sync wait times out. Rust targets the last entry whose `add`
+write succeeded, warns about a failed write without counting it, and skips
+the wait when nothing was triggered.
+
 Proof: `bins_coldplug_sync_timeout`, `parity_coldplug_tree`,
-`bins_coldplug_missing_helper_still_ready`.
+`bins_coldplug_missing_helper_still_ready`,
+`bins_coldplug_target_is_the_last_sent_trigger_in_every_order`,
+`bins_coldplug_failed_trigger_is_not_a_sync_target`.
 
 ## Oversize config is an error
 
