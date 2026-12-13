@@ -6,11 +6,11 @@ jobs:
   build:
     runs-on: ubuntu-26.04
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: laputa-systems/buildlib/setup@33193d4e6de02cd035fd4f8aff99b87e2f82eb86 # v0.14.0
+      - uses: laputa-systems/buildlib/setup@v0.15.0
         with:
           tools: mold rg kache
           lock: .github/tools.lock.json
@@ -28,7 +28,7 @@ jobs:
           tools/check-pins.sh
           tools/check-deps.sh
       - id: repomod-kache
-        uses: laputa-systems/buildlib/kache-restore@33193d4e6de02cd035fd4f8aff99b87e2f82eb86 # v0.14.0
+        uses: laputa-systems/buildlib/kache-restore@v0.15.0
         with:
           target: native
       - name: test
@@ -47,7 +47,7 @@ jobs:
         run: qemu-aarch64 target/aarch64-unknown-linux-musl/release/mdevd -N -f "$GITHUB_WORKSPACE/tests/fixtures/laputa-mdev.conf" -d /tmp -s /tmp
       - name: ci pins
         run: tools/check-ci-pins.sh
-      - uses: laputa-systems/buildlib/kache-save@33193d4e6de02cd035fd4f8aff99b87e2f82eb86 # v0.14.0
+      - uses: laputa-systems/buildlib/kache-save@v0.15.0
         with:
           key: ${{ steps.repomod-kache.outputs.key }}
           cache-hit: ${{ steps.repomod-kache.outputs.cache-hit }}
