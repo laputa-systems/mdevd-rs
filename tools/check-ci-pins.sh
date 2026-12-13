@@ -11,35 +11,27 @@ tools/check-pins.sh
 echo "check-ci-pins: toolchain pin"
 grep -q 'channel = "nightly-2026-11-09"' rust-toolchain.toml
 
-echo "check-ci-pins: workflow pins are full SHAs"
-if rg -n 'uses:\s*[0-9a-f]{40}\s*(#|$)' .github/workflows; then
-  echo "check-ci-pins: bare SHA without owner/repo@ found" >&2
-  exit 1
-fi
-if rg -n 'uses:' .github/workflows | grep -v -E 'uses:[[:space:]]*[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*@[0-9a-f]{40}'; then
-  echo "check-ci-pins: workflow pin must be owner/repo[/path]@full-SHA" >&2
-  exit 1
-fi
-bad=$(rg -n 'uses:[^#]*@[A-Za-z0-9._/-]+' .github/workflows || true)
-echo "$bad"
-echo "$bad" | while IFS= read -r line; do
-  [ -z "$line" ] && continue
-  ref=$(printf '%s' "$line" | sed -n 's/.*@\([A-Za-z0-9._/-]*\).*/\1/p')
-  case $ref in
-    ????????-????-????-????-????????????) ;;
-    *)
-      if ! printf '%s' "$ref" | grep -Eq '^[0-9a-f]{40}$'; then
-        echo "check-ci-pins: non-SHA pin: $line" >&2
-        exit 1
-      fi
-      ;;
-  esac
+echo "check-ci-pins: workflow pins are full SHAs or locked commits"
+lock=.github/workflows/actions.lock
+rg -n --no-heading -g '*.yml' 'uses:' .github/workflows | while IFS= read -r line; do
+  entry=$(printf '%s' "$line" | sed -n 's/.*uses:[[:space:]]*\([^[:space:]#]*\).*/\1/p')
+  if ! printf '%s' "$entry" | grep -Eq '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*@[A-Za-z0-9._-]+$'; then
+    echo "check-ci-pins: workflow pin must be owner/repo[/path]@ref: $line" >&2
+    exit 1
+  fi
+  ref=${entry##*@}
+  printf '%s' "$ref" | grep -Eq '^[0-9a-f]{40}$' && continue
+  if printf '%s' "$ref" | grep -Eq '^(v[0-9]+|main|master)$'; then
+    echo "check-ci-pins: floating tag pin: $line" >&2
+    exit 1
+  fi
+  key="$(printf '%s' "${entry%@*}" | cut -d/ -f1-2)@$ref"
+  if ! grep -A2 -Fx "    '$key':" "$lock" | grep -Eq "^        commit: 'sha1-[0-9a-f]{40}'$"; then
+    echo "check-ci-pins: pin is neither a full SHA nor locked in $lock: $line" >&2
+    exit 1
+  fi
 done
-if printf '%s' "$bad" | grep -Eq '@v[0-9]|@main|@master'; then
-  echo "check-ci-pins: floating tag pin found" >&2
-  exit 1
-fi
-echo "check-ci-pins: workflow SHAs OK"
+echo "check-ci-pins: workflow pins OK"
 
 echo "check-ci-pins: attribution"
 for f in AUTHORS COPYING DCO; do
