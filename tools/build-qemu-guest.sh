@@ -25,12 +25,11 @@ if [ "$(cat "$ROOT/etc/alpine-release")" != 3.20.3 ]; then echo 'wrong guest roo
 APKS=
 while read -r DIGEST PACKAGE; do
   case "$DIGEST" in ????????????????????????????????????????????????????????????????) ;; *) echo 'invalid guest package lock entry' >&2; exit 1 ;; esac
-  case "$PACKAGE" in main/*|community/*) ;; *) echo 'invalid guest package lock entry' >&2; exit 1 ;; esac
+  case "$PACKAGE" in v3.20/main/x86_64/*.apk|v3.20/community/x86_64/*.apk) ;; *) echo 'invalid guest package lock entry' >&2; exit 1 ;; esac
   TARGET="$PWD/.work/dl/apk/$PACKAGE"
   if [ ! -f "$TARGET" ]; then
-    REPOSITORY="${PACKAGE%%/*}"
     mkdir -p "${TARGET%/*}"
-    curl --fail --location "$MIRROR/v3.20/$REPOSITORY/x86_64/${PACKAGE#*/}" --output "$TARGET.part"
+    curl --fail --location "$MIRROR/$PACKAGE" --output "$TARGET.part"
     mv "$TARGET.part" "$TARGET"
   fi
   APKS="$APKS $TARGET"
