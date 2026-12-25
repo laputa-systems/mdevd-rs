@@ -10,6 +10,7 @@ use mdevd::config::{Config, parse, validate_v1};
 use mdevd::engine::{Out, Outcome, Request, Run, Warn};
 use mdevd::publish::{Sinks, apply_loop_guard, publish};
 use mdevd::uevent::{Invalid, ReadOutcome, Stats, bind_intake, read_event};
+use std::io::IsTerminal;
 use std::os::unix::io::{AsRawFd, FromRawFd, OwnedFd};
 
 const USAGE: &str = "mdevd [ -v verbosity ] [ -D notif ] [ -I intake ] [ -o outputfd ] [ -O nlgroups ] [ -b kbufsz ] [ -f conffile ] [ -n | -N ] [ -s slashsys ] [ -d slashdev ] [ -F fwbase ] [ -C ]";
@@ -66,6 +67,7 @@ fn help() -> String {
         if let Some(default) = default { out.push_str(&format!(" (default: {default})")); }
         out.push('\n');
     }
+    out.push_str(&format!("  {:20} Print the version and source revision and exit\n", "--version"));
     out.push_str("\nNumeric values are unsigned decimal. Options may be combined or repeated;\nvalue options accept an attached or separate value. -- ends options.\nPositional arguments are ignored.\n\nEnvironment:\n  MDEVD_COLDPLUG_HELPER  Helper path for -C; defaults to the sibling\n                         mdevd-coldplug if present, otherwise /usr/libexec/mdevd-coldplug.\n\nExamples:\n  ");
     out.push_str(EXAMPLE);
     out.push_str("\n\n");
@@ -74,24 +76,35 @@ fn help() -> String {
     out
 }
 
-fn help_requested(argv: &[String]) -> bool {
+enum Information { Help, Version }
+
+fn information_requested(argv: &[String]) -> Option<Information> {
     let mut i = 0;
     while i < argv.len() {
         let arg = &argv[i];
         i += 1;
         if arg == "--" { break; }
-        if arg == "--help" { return true; }
+        if arg == "--help" { return Some(Information::Help); }
+        if arg == "--version" { return Some(Information::Version); }
         if arg.len() <= 1 || !arg.starts_with('-') { continue; }
         let mut chars = arg[1..].chars().peekable();
         while let Some(c) = chars.next() {
-            if c == 'h' { return true; }
+            if c == 'h' { return Some(Information::Help); }
             if OPTIONS.iter().any(|option| option.short == c && option.value.is_some()) {
                 if chars.peek().is_none() && i < argv.len() { i += 1; }
                 break;
             }
         }
     }
-    false
+    None
+}
+
+fn print_version() {
+    match option_env!("MDEVD_REVISION") {
+        Some(revision) => println!("mdevd {} ({revision})", env!("CARGO_PKG_VERSION")),
+        None => println!("mdevd {}", env!("CARGO_PKG_VERSION")),
+    }
+    if std::io::stdout().is_terminal() { println!("{FOOTER}"); }
 }
 
 fn fatal(code: i32, msg: String) -> ! {
@@ -432,9 +445,10 @@ fn main() {
         .map(std::ffi::OsString::into_string)
         .collect::<Result<Vec<_>, _>>()
         .unwrap_or_else(|_| usage());
-    if help_requested(&argv) {
-        print!("{}", help());
-        return;
+    match information_requested(&argv) {
+        Some(Information::Help) => { print!("{}", help()); return; }
+        Some(Information::Version) => { print_version(); return; }
+        None => {}
     }
     force_c_locale();
     let a = parse_args(&argv).unwrap_or_else(|_| usage());
@@ -707,9 +721,9 @@ mod tests {
         for (i, option) in OPTIONS.iter().enumerate() {
             assert!(!OPTIONS[..i].iter().any(|other| other.short == option.short));
         }
-        assert!(!help_requested(&["-f".into(), "--help".into()]));
-        assert!(!help_requested(&["--".into(), "-h".into()]));
-        assert!(help_requested(&["-nCh".into()]));
+        assert!(information_requested(&["-f".into(), "--help".into()]).is_none());
+        assert!(information_requested(&["--".into(), "-h".into()]).is_none());
+        assert!(matches!(information_requested(&["-nCh".into()]), Some(Information::Help)));
     }
 
     #[test]
