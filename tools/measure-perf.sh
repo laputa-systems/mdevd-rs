@@ -60,12 +60,30 @@ rust_max=$(max_of < "$RUST_TIMES")
 echo "coldplug: rust times_us: $(tr '\n' ' ' < "$RUST_TIMES")"
 echo "coldplug: rust median=${rust_med}us spread=${rust_min}-${rust_max}us (logged, not gated)"
 
+# Keep the producer's exit status before shortening its output. On a
+# failure, print the complete log and stop rather than report a green gate.
+run_bench() {
+  name=$1
+  log=$TMP/$name.log
+  if cargo bench --locked --bench "$name" > "$log" 2>&1; then
+    if [ "$name" = storm ]; then
+      tail -n 8 "$log"
+    else
+      grep -E "bench|test result" "$log" | tail -n 3
+    fi
+  else
+    status=$?
+    cat "$log" >&2
+    return "$status"
+  fi
+}
+
 echo "--- engine storm (10k synthetic events, RSS + FD gates) ---"
-cargo bench --locked --bench storm 2>&1 | tail -n 8
+run_bench storm
 
 echo "--- microbenchmarks (logged, not gated) ---"
-cargo bench --locked --bench parse 2>&1 | grep -E "bench|test result" | tail -n 3
-cargo bench --locked --bench handle 2>&1 | grep -E "bench|test result" | tail -n 3
+run_bench parse
+run_bench handle
 
 echo "--- idle daemon (3s, absolute zero-CPU gate) ---"
 cat > "$TMP/idle_probe.py" <<'PY'
