@@ -77,9 +77,24 @@ fixture and handling uses `FakeOps`. These do not establish real-device storm
 throughput or tail latency. The guest commands have their own output paths
 under `.work/` and require their prerequisites before use.
 
-For diagnosis, collect Linux `perf record` or `strace -c` separately from
-timed runs; instrumentation changes execution cost and process or guest
-scope must be recorded. Allocation attribution and guest-wide profiling are
-not currently provided. The combined performance script pipes some benchmark
-commands, so its success alone cannot establish that every benchmark passed;
-run the individual Change workloads for direct exit status.
+The combined performance script keeps each Cargo benchmark's complete log
+in `.work/tmp/perf/{storm,parse,handle}.log`, prints only a short summary on
+success, and exits with the failing benchmark's status and full log on error.
+
+For diagnosis, build the chosen benchmark before collecting a profile, then
+run CPU and syscall profiles separately from each other and from timed runs:
+
+```sh
+mkdir -p .work/tmp/perf
+cargo bench --locked --bench handle --no-run
+perf record --call-graph dwarf -o .work/tmp/perf/handle.perf.data -- cargo bench --locked --bench handle
+perf report -i .work/tmp/perf/handle.perf.data
+strace -f -c cargo bench --locked --bench handle
+```
+
+Both profile commands include Cargo's overhead and its benchmark subprocess,
+not the live daemon
+or a guest. Record the selected workload, scope and overhead: instrumentation
+changes execution cost, so these reports are attribution evidence rather than
+timing gates. Allocation attribution and guest-wide profiling are not
+currently provided.
