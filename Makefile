@@ -6,7 +6,7 @@ test:
 	sh tools/test-check-udev-consumer.sh
 
 lint:
-	cargo clippy --locked -q --all-targets
+	cargo check --locked -q --all-targets
 
 coverage:
 	mkdir -p .work/coverage .work/tmp

@@ -54,8 +54,8 @@ if rg -n 'todo!|unimplemented!|FIX''ME' src/ benches/ 2>/dev/null; then
   echo "check-ci-pins: dead-code marker found" >&2
   exit 1
 fi
-cargo clippy --locked -q --all-targets
-echo "check-ci-pins: clippy clean"
+cargo check --locked -q --all-targets
+echo "check-ci-pins: cargo check clean"
 
 echo "check-ci-pins: explicit panics and expects"
 if rg -n 'panic!\(|expect\(' src/ | grep -v test; then

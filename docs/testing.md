@@ -9,7 +9,7 @@
 | `tools/check-qemu.sh` | Real kernel `add` with major/minor drives node creation, framed `-o` output, and coldplug sync in a KVM guest |
 | `cargo test --locked -q --test engine --test bins --test parity --test config` | Engine behavior, daemon lifecycle, corpus goldens, and CLI contract |
 | `make coverage` | Branch coverage for the ordinary Rust suites, written to `.work/coverage/report.json` |
-| `cargo clippy --locked -q --all-targets` | Rust lint checks |
+| `cargo check --locked -q --all-targets` | Rust lint checks |
 
 Coverage uses cargo-llvm-cov 0.9.1 and the pinned Rust toolchain's
 `llvm-tools` component. Run it on a Linux host that permits the

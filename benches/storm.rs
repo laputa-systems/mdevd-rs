@@ -1,4 +1,3 @@
-#![allow(clippy::all)]
 use mdevd::config::parse;
 use mdevd::engine::fake::FakeOps;
 use mdevd::engine::{on_event, Out, Outcome, Request, Run};
