@@ -20,12 +20,3 @@ Next: 4
 - **Fix with:** bench-pyramid
 - **Effort:** L
 
-### MDEV-3 · P3 · Add benchmark attribution and robust harness failure propagation
-
-- **Area:** Bench
-- **Where:** tools/measure-perf.sh; docs/perf.md
-- **Problem:** The piped cargo bench commands can hide a failure and no CPU, allocation, syscall or guest attribution path is documented; diagnosing a change requires extra investigation.
-- **Recommendation:** Propagate each harness status and document separate perf and syscall profiling runs with their scope and overhead.
-- **Fix with:** bench-pyramid
-- **Effort:** M
-
